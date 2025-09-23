@@ -1,3 +1,5 @@
+"""This module contains unittest helpers for Synchronized Batch Normalization.
+"""
 # -*- coding: utf-8 -*-
 # File   : unittest.py
 # Author : Jiayuan Mao

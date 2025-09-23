@@ -1,3 +1,5 @@
+"""This module contains utilities for replicating modules with callbacks for Synchronized Batch Normalization.
+"""
 # -*- coding: utf-8 -*-
 # File   : replicate.py
 # Author : Jiayuan Mao

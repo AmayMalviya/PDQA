@@ -1,3 +1,5 @@
+"""This module contains the full generator and discriminator models, including the perceptual loss.
+"""
 from torch import nn
 import torch
 import torch.nn.functional as F

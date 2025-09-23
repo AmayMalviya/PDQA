@@ -1,3 +1,5 @@
+"""This module contains the Logger and Visualizer classes for the first-order motion model.
+"""
 import numpy as np
 import torch
 import torch.nn.functional as F

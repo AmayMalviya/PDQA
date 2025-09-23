@@ -1,3 +1,7 @@
+"""This module contains the demo script for the first-order motion model.
+
+This script can be used to load checkpoints and create animations from the command line.
+"""
 import matplotlib
 matplotlib.use('Agg')
 import os, sys

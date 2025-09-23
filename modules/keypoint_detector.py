@@ -1,3 +1,4 @@
+"""This module contains the keypoint detector network for the first-order motion model."""
 from torch import nn
 import torch
 import torch.nn.functional as F

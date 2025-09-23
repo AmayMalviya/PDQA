@@ -1,4 +1,5 @@
-"""
+"""This module contains data augmentation functions for video clips.
+
 Code from https://github.com/hassony2/torch_videovision
 """
 

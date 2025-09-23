@@ -1,3 +1,4 @@
+"""This module contains various utility functions and classes for the first-order motion model."""
 from torch import nn
 
 import torch.nn.functional as F

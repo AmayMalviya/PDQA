@@ -1,3 +1,5 @@
+"""This module contains the implementation of Synchronized Batch Normalization.
+"""
 # -*- coding: utf-8 -*-
 # File   : __init__.py
 # Author : Jiayuan Mao

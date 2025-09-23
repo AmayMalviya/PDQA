@@ -1,3 +1,4 @@
+"""This module contains the occlusion-aware generator network for the first-order motion model."""
 import torch
 from torch import nn
 import torch.nn.functional as F

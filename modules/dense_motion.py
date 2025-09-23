@@ -1,3 +1,4 @@
+"""This module contains the dense motion network for the first-order motion model."""
 from torch import nn
 import torch.nn.functional as F
 import torch

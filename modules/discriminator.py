@@ -1,3 +1,4 @@
+"""This module contains the discriminator network for the first-order motion model."""
 from torch import nn
 import torch.nn.functional as F
 from modules.util import kp2gaussian

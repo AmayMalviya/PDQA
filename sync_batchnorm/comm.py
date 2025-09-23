@@ -1,3 +1,5 @@
+"""This module contains communication utilities for Synchronized Batch Normalization.
+"""
 # -*- coding: utf-8 -*-
 # File   : comm.py
 # Author : Jiayuan Mao

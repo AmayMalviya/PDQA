@@ -1,3 +1,5 @@
+"""This module contains the core animation functions.
+"""
 import os
 from tqdm import tqdm
 
@@ -15,6 +17,10 @@ from sync_batchnorm import DataParallelWithCallback
 
 def normalize_kp(kp_source, kp_driving, kp_driving_initial, adapt_movement_scale=False,
                  use_relative_movement=False, use_relative_jacobian=False):
+    """Normalize keypoints.
+
+    This function normalizes the keypoints by adapting the movement scale and using relative movement and jacobian.
+    """
     if adapt_movement_scale:
         source_area = ConvexHull(kp_source['value'][0].data.cpu().numpy()).volume
         driving_area = ConvexHull(kp_driving_initial['value'][0].data.cpu().numpy()).volume
@@ -37,6 +43,10 @@ def normalize_kp(kp_source, kp_driving, kp_driving_initial, adapt_movement_scale
 
 
 def animate(config, generator, kp_detector, checkpoint, log_dir, dataset):
+    """Animate a video using the first-order motion model.
+
+    This function takes a source image and a driving video and generates an animated video.
+    """
     log_dir = os.path.join(log_dir, 'animation')
     png_dir = os.path.join(log_dir, 'png')
     animate_params = config['animate_params']

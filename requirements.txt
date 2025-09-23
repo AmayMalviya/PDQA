@@ -1,7 +1,7 @@
 torch
 torchvision
 imageio
-numpy
+numpy<2.0
 matplotlib
 scikit-image
 opencv-python
@@ -11,3 +11,4 @@ gradio
 gdown
 Flask
 mediapipe
+Flask-SocketIO

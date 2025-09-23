@@ -5,6 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Real-Time Image Animation</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
     <style>
         body {
             font-family: Arial, sans-serif;
@@ -42,7 +43,7 @@
             border: 1px solid #ddd;
             border-radius: 4px;
         }
-        input[type="submit"] {
+        input[type="submit"], button {
             background-color: #4CAF50;
             color: white;
             padding: 10px 15px;
@@ -51,10 +52,10 @@
             cursor: pointer;
             font-size: 16px;
         }
-        input[type="submit"]:hover {
+        input[type="submit"]:hover, button:hover {
             background-color: #45a049;
         }
-        .result {
+        .result, .webcam {
             margin-top: 20px;
             text-align: center;
         }
@@ -73,21 +74,104 @@
                 <input type="file" name="source_image" id="source_image" accept="image/*" required>
             </div>
             <div class="form-group">
-                <label for="driving_video">Driving Video</label>
-                <input type="file" name="driving_video" id="driving_video" accept="video/*" required>
+                <label for="driving_video">Driving Video (Optional)</label>
+                <input type="file" name="driving_video" id="driving_video" accept="video/*">
             </div>
-            <input type="submit" value="Animate">
+            <input type="submit" value="Animate from Video">
         </form>
+
+        <div class="webcam">
+            <h2>Animate from Webcam</h2>
+            <button id="webcam-button">Use Webcam</button>
+            <video id="webcam-feed" autoplay playsinline style="display:none;"></video>
+            <button id="start-button" style="display:none;">Start</button>
+            <button id="stop-button" style="display:none;">Stop</button>
+        </div>
+
         <div class="result">
             {% if result_video %}
                 <h2>Animated Result</h2>
                 <video controls>
-                    <source src="{{ url_for('static', filename=result_video) }}" type="video/mp4">
+                    <source src="{{ url_for('output', filename=result_video) }}" type="video/mp4">
                     Your browser does not support the video tag.
                 </video>
             {% endif %}
-        }
+            <img id="animated-frame" style="max-width: 100%; border-radius: 8px;">
         </div>
     </div>
+
+    <script>
+        const webcamButton = document.getElementById('webcam-button');
+        const webcamFeed = document.getElementById('webcam-feed');
+        const startButton = document.getElementById('start-button');
+        const stopButton = document.getElementById('stop-button');
+        const animatedFrame = document.getElementById('animated-frame');
+        let stream;
+        let socket;
+        let intervalId;
+
+        webcamButton.addEventListener('click', async () => {
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+                webcamFeed.style.display = 'none';
+                startButton.style.display = 'none';
+                stopButton.style.display = 'none';
+                stream = null;
+                webcamButton.textContent = 'Use Webcam';
+            } else {
+                try {
+                    stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                    webcamFeed.srcObject = stream;
+                    webcamFeed.style.display = 'block';
+                    startButton.style.display = 'inline-block';
+                    stopButton.style.display = 'inline-block';
+                    webcamButton.textContent = 'Stop Webcam';
+                } catch (err) {
+                    console.error('Error accessing webcam:', err);
+                }
+            }
+        });
+
+        startButton.addEventListener('click', () => {
+            socket = io();
+            socket.on('connect', () => {
+                console.log('Connected to server');
+            });
+
+            const sourceImageInput = document.getElementById('source_image');
+            if (sourceImageInput.files.length === 0) {
+                alert('Please select a source image first.');
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                const sourceImage = event.target.result;
+                socket.emit('start_animation', { source_image: sourceImage });
+
+                intervalId = setInterval(() => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = webcamFeed.videoWidth;
+                    canvas.height = webcamFeed.videoHeight;
+                    const context = canvas.getContext('2d');
+                    context.drawImage(webcamFeed, 0, 0, canvas.width, canvas.height);
+                    const data = canvas.toDataURL('image/jpeg');
+                    socket.emit('video_frame', { frame: data });
+                }, 100);
+            };
+            reader.readAsDataURL(sourceImageInput.files[0]);
+
+            socket.on('animated_frame', (data) => {
+                animatedFrame.src = data.frame;
+            });
+        });
+
+        stopButton.addEventListener('click', () => {
+            clearInterval(intervalId);
+            if (socket) {
+                socket.disconnect();
+            }
+        });
+    </script>
 </body>
 </html>

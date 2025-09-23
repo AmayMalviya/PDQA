@@ -267,4 +267,4 @@ def uploaded_file(filename):
 
 if __name__ == '__main__':
     # Run the Flask application
-    socketio.run(app, debug=True, allow_unsafe_werkzeug=True)
+    socketio.run(app, debug=True)

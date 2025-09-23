@@ -62,6 +62,7 @@
         video {
             max-width: 100%;
             border-radius: 8px;
+            /* transform: scaleX(-1); /* Un-mirror the webcam feed */
         }
     </style>
 </head>
@@ -86,6 +87,45 @@
             <video id="webcam-feed" autoplay playsinline style="display:none;"></video>
             <button id="start-button" style="display:none;">Start</button>
             <button id="stop-button" style="display:none;">Stop</button>
+
+            <div class="background-options">
+                <h3>Background Replacement</h3>
+                <label>
+                    <input type="radio" name="background_mode" value="none" checked> No Replacement
+                </label>
+                <label>
+                    <input type="radio" name="background_mode" value="image"> Custom Image
+                    <input type="file" id="background_image_input" accept="image/*" style="display:none;">
+                </label>
+                <label>
+                    <input type="radio" name="background_mode" value="color"> Solid Color
+                    <input type="color" id="background_color_input" value="#000000" style="display:none;">
+                </label>
+            </div>
+        </div>
+
+        <div class="result">
+            {% if result_video %}
+                <h2>Animated Result</h2>
+                <video controls>
+                    <source src="{{ url_for('output', filename=result_video) }}" type="video/mp4">
+                    Your browser does not support the video tag.
+                </video>
+            {% endif %}
+            <img id="animated-frame" style="max-width: 100%; border-radius: 8px;">
+        </div>
+    </div>
+
+    <script>
+        const webcamButton = document.getElementById('webcam-button');
+        const webcamFeed = document.getElementById('webcam-feed');
+        const startButton = document.getElementById('start-button');
+        <div class="voice-dubbing-options">
+                <h3>Voice Dubbing</h3>
+                <label for="audio_file_input">Upload Audio File</label>
+                <input type="file" id="audio_file_input" accept="audio/*">
+                <button id="start-dubbing-button" style="display:none;">Start Dubbing</button>
+            </div>
         </div>
 
         <div class="result">
@@ -106,9 +146,52 @@
         const startButton = document.getElementById('start-button');
         const stopButton = document.getElementById('stop-button');
         const animatedFrame = document.getElementById('animated-frame');
+        const backgroundModeRadios = document.querySelectorAll('input[name="background_mode"]');
+        const backgroundImageInput = document.getElementById('background_image_input');
+        const backgroundColorInput = document.getElementById('background_color_input');
+        const audioFileInput = document.getElementById('audio_file_input');
+        const startDubbingButton = document.getElementById('start-dubbing-button');
+
         let stream;
         let socket;
         let intervalId;
+        let selectedBackgroundMode = 'none';
+        let customBackgroundImage = null;
+        let solidBackgroundColor = '#000000';
+        let audioFile = null;
+
+        // Event listeners for background options
+        backgroundModeRadios.forEach(radio => {
+            radio.addEventListener('change', (event) => {
+                selectedBackgroundMode = event.target.value;
+                backgroundImageInput.style.display = (selectedBackgroundMode === 'image') ? 'block' : 'none';
+                backgroundColorInput.style.display = (selectedBackgroundMode === 'color') ? 'block' : 'none';
+            });
+        });
+
+        backgroundImageInput.addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    customBackgroundImage = e.target.result; // Base64 encoded image
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        backgroundColorInput.addEventListener('input', (event) => {
+            solidBackgroundColor = event.target.value;
+        });
+
+        audioFileInput.addEventListener('change', (event) => {
+            audioFile = event.target.files[0];
+            if (audioFile) {
+                startDubbingButton.style.display = 'inline-block';
+            } else {
+                startDubbingButton.style.display = 'none';
+            }
+        });
 
         webcamButton.addEventListener('click', async () => {
             if (stream) {
@@ -147,7 +230,12 @@
             const reader = new FileReader();
             reader.onload = function(event) {
                 const sourceImage = event.target.result;
-                socket.emit('start_animation', { source_image: sourceImage });
+                socket.emit('start_animation', { 
+                    source_image: sourceImage,
+                    background_mode: selectedBackgroundMode,
+                    custom_background_image: customBackgroundImage,
+                    solid_background_color: solidBackgroundColor
+                });
 
                 intervalId = setInterval(() => {
                     const canvas = document.createElement('canvas');
@@ -172,6 +260,48 @@
                 socket.disconnect();
             }
         });
+
+        startDubbingButton.addEventListener('click', () => {
+            if (!audioFile) {
+                alert('Please upload an audio file first.');
+                return;
+            }
+
+            const sourceImageInput = document.getElementById('source_image');
+            if (sourceImageInput.files.length === 0) {
+                alert('Please select a source image first.');
+                return;
+            }
+
+            const audioReader = new FileReader();
+            audioReader.onload = function(audioEvent) {
+                const audioData = audioEvent.target.result;
+                const imageReader = new FileReader();
+                imageReader.onload = function(imageEvent) {
+                    const sourceImage = imageEvent.target.result;
+                    socket = io();
+                    socket.on('connect', () => {
+                        console.log('Connected to server for dubbing');
+                        socket.emit('start_dubbing', {
+                            source_image: sourceImage,
+                            audio_data: audioData,
+                            background_mode: selectedBackgroundMode,
+                            custom_background_image: customBackgroundImage,
+                            solid_background_color: solidBackgroundColor
+                        });
+                    });
+                    socket.on('dubbed_frame', (data) => {
+                        animatedFrame.src = data.frame;
+                    });
+                };
+                imageReader.readAsDataURL(sourceImageInput.files[0]);
+            };
+            audioReader.readAsDataURL(audioFile);
+        });
+    </script>
+</body>
+</html>
+        
     </script>
 </body>
 </html>

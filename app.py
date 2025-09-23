@@ -10,6 +10,9 @@ from skimage import img_as_ubyte
 from demo import load_checkpoints, make_animation
 from animate import normalize_kp
 import torch
+from rembg import remove
+from pydub import AudioSegment
+import webrtcvad
 
 # Initialize the Flask application
 app = Flask(__name__)
@@ -26,6 +29,15 @@ kp_detector = None
 source_image = None
 kp_source = None
 kp_driving_initial = None
+
+# Global for voice dubbing
+audio_vad_segments = []
+current_dubbing_frame_time = 0 # in milliseconds
+
+# Load the models once when the application starts
+config_path = 'config/vox-256.yaml'
+checkpoint_path = 'checkpoints/vox-cpk.pth.tar'
+generator, kp_detector = load_checkpoints(config_path, checkpoint_path, cpu=True)
 
 
 @app.route('/')
@@ -71,7 +83,7 @@ def animate():
     driving_video = [resize(frame, (256, 256))[..., :3] for frame in driving_video]
 
     # Generate the animation
-    predictions = make_animation(source_image, driving_video, generator, kp_detector, relative=True, adapt_movement_scale=True, cpu=False)
+    predictions = make_animation(source_image, driving_video, generator, kp_detector, relative=True, adapt_movement_scale=True, cpu=True)
 
     # Generate a unique filename for the output video
     output_filename = f"{uuid.uuid4()}.mp4"
@@ -96,7 +108,7 @@ def start_animation(data):
     # Pre-process the source image and get the keypoints
     with torch.no_grad():
         source = torch.tensor(source_image[np.newaxis].astype(np.float32)).permute(0, 3, 1, 2)
-        source = source.cuda()
+        # source = source.cuda() # Removed .cuda()
         kp_source = kp_detector(source)
         kp_driving_initial = None
 
@@ -110,11 +122,79 @@ def handle_video_frame(data):
     driving_frame = imageio.imread(driving_frame_data)
     driving_frame = resize(driving_frame, (256, 256))[..., :3]
 
+    # Background replacement logic
+    background_mode = data.get('background_mode', 'none')
+    custom_background_image_data = data.get('custom_background_image')
+    solid_background_color = data.get('solid_background_color')
+
+    # Convert driving_frame to RGBA for rembg
+    # rembg expects a PIL Image or numpy array with 4 channels (RGBA)
+    # Ensure driving_frame is 3 channels (RGB) before adding alpha
+    if driving_frame.shape[-1] == 4: # If it's already RGBA, convert to RGB first
+        driving_frame = driving_frame[..., :3]
+
+    driving_frame_rgba = np.concatenate([driving_frame, np.full((driving_frame.shape[0], driving_frame.shape[1], 1), 255, dtype=np.uint8)], axis=-1)
+    foreground_rgba = remove(driving_frame_rgba)
+
+    # Composite foreground onto background
+    if background_mode == 'image' and custom_background_image_data:
+        # Decode and resize custom background image
+        bg_image_bytes = base64.b64decode(custom_background_image_data.split(',')[1])
+        bg_image = imageio.imread(bg_image_bytes)
+        bg_image = resize(bg_image, (256, 256))[..., :3]
+        # Ensure bg_image is also uint8 for compositing
+        bg_image = img_as_ubyte(bg_image)
+    elif background_mode == 'color' and solid_background_color:
+        # Create a solid color background
+        color_hex = solid_background_color.lstrip('#')
+        rgb_color = tuple(int(color_hex[i:i+2], 16) for i in (0, 2, 4))
+        bg_image = np.full((256, 256, 3), rgb_color, dtype=np.uint8)
+    else:
+        bg_image = None # No custom background, or 'none' mode selected
+
+    if bg_image is not None:
+        # Extract alpha channel from foreground
+        alpha = foreground_rgba[..., 3:] / 255.0
+        # Composite foreground onto background
+        processed_frame = (foreground_rgba[..., :3] * alpha + bg_image * (1 - alpha)).astype(np.uint8)
+    else:
+        # If no custom background, use the foreground with its original background (or transparent if rembg makes it so)
+        # For 'none' mode, we want the original driving frame if rembg makes it transparent
+        if background_mode == 'none':
+            processed_frame = driving_frame # Use original driving frame if no background replacement
+        else:
+            processed_frame = foreground_rgba[..., :3] # Use foreground with transparent background (RGB)
+
     # Animate the frame
     with torch.no_grad():
-        driving = torch.tensor(driving_frame[np.newaxis].astype(np.float32)).permute(0, 3, 1, 2)
-        driving = driving.cuda()
+        # Ensure processed_frame is float32 and has 3 channels for the model
+        driving = torch.tensor(processed_frame[np.newaxis].astype(np.float32)).permute(0, 3, 1, 2)
+        # driving = driving.cuda() # Removed .cuda()
         kp_driving = kp_detector(driving)
+
+        global current_dubbing_frame_time, audio_vad_segments
+        # Assuming each frame is processed at roughly 100ms intervals (10 FPS)
+        # This needs to be more precise if the actual frame rate varies
+        current_dubbing_frame_time += 100
+
+        is_speaking = False
+        for segment in audio_vad_segments:
+            if segment['start'] <= current_dubbing_frame_time < segment['end']:
+                is_speaking = True
+                break
+
+        if is_speaking:
+            # Apply a small vertical displacement to simulate mouth opening
+            # This is a very basic approximation and might need tuning
+            # Assuming keypoints related to mouth are at certain indices
+            # This part is highly dependent on the specific keypoint detector output
+            # For demonstration, let's assume keypoints 5-10 are around the mouth
+            # and we want to move them slightly down (increase y-coordinate)
+            # You might need to inspect kp_driving structure to find correct indices
+            # kp_driving['value'] is likely a tensor of shape [1, num_keypoints, 2 (x,y)]
+            mouth_keypoint_indices = list(range(5, 11)) # Example indices, adjust as needed
+            mouth_open_offset = 0.01 # Small offset, adjust as needed
+            kp_driving['value'][0, mouth_keypoint_indices, 1] += mouth_open_offset
 
         if kp_driving_initial is None:
             kp_driving_initial = kp_detector(driving)
@@ -139,6 +219,44 @@ def test_connect():
 @socketio.on('disconnect')
 def test_disconnect():
     print('Client disconnected')
+
+
+@socketio.on('start_dubbing')
+def start_dubbing(data):
+    print("Received start_dubbing event")
+    global audio_vad_segments
+
+    audio_data = base64.b64decode(data['audio_data'].split(',')[1])
+    source_image_data = base64.b64decode(data['source_image'].split(',')[1])
+
+    # Save audio to a temporary file
+    audio_filename = f"{uuid.uuid4()}.wav"
+    audio_path = os.path.join(app.config['UPLOAD_FOLDER'], audio_filename)
+    with open(audio_path, 'wb') as f:
+        f.write(audio_data)
+
+    # Process audio with pydub and webrtcvad
+    audio = AudioSegment.from_file(audio_path)
+    audio = audio.set_channels(1).set_frame_rate(16000) # VAD requires 16kHz mono
+
+    vad = webrtcvad.Vad(3) # aggressiveness mode (0-3)
+    frames = audio[::30] # Process in 30ms chunks
+
+    audio_vad_segments = []
+    for i, frame in enumerate(frames):
+        is_speech = vad.is_speech(frame.raw_data, 16000)
+        if is_speech:
+            audio_vad_segments.append({'start': i * 30, 'end': (i + 1) * 30})
+
+    print(f"VAD segments: {audio_vad_segments}")
+
+    # Clean up temporary audio file
+    os.remove(audio_path)
+
+    global current_dubbing_frame_time
+    current_dubbing_frame_time = 0
+
+    emit('dubbing_status', {'status': 'processing', 'message': 'Audio processed. Starting dubbing animation.'})
 
 
 @app.route('/output/<filename>')

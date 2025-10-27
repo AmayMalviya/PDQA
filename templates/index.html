@@ -4,71 +4,24 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Real-Time Image Animation</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-            margin: 20px;
-            background-color: #f4f4f4;
-            color: #333;
-        }
-        .container {
-            max-width: 800px;
-            margin: auto;
-            background: #fff;
-            padding: 20px;
-            border-radius: 8px;
-            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-        }
-        h1 {
-            text-align: center;
-            color: #333;
-        }
-        form {
-            display: flex;
-            flex-direction: column;
-            gap: 15px;
-        }
-        .form-group {
-            display: flex;
-            flex-direction: column;
-        }
-        label {
-            margin-bottom: 5px;
-            font-weight: bold;
-        }
-        input[type="file"] {
-            padding: 10px;
-            border: 1px solid #ddd;
-            border-radius: 4px;
-        }
-        input[type="submit"], button {
-            background-color: #4CAF50;
-            color: white;
-            padding: 10px 15px;
-            border: none;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 16px;
-        }
-        input[type="submit"]:hover, button:hover {
-            background-color: #45a049;
-        }
-        .result, .webcam {
-            margin-top: 20px;
-            text-align: center;
-        }
-        video {
-            max-width: 100%;
-            border-radius: 8px;
-            /* transform: scaleX(-1); /* Un-mirror the webcam feed */
-        }
-    </style>
 </head>
 <body>
     <div class="container">
-        <h1>Real-Time Image Animation</h1>
-        <form action="/animate" method="post" enctype="multipart/form-data">
+        <div class="left-column">
+            <h1>Controls</h1>
+            <div class="form-group">
+                <label for="model-select">Animation Model</label>
+                <select id="model-select">
+                    <option value="vox-256">VoxCeleb</option>
+                    <option value="fashion-256">Fashion</option>
+                    <option value="bair-256">Bair</option>
+                    <option value="mgif-256">MGif</option>
+                    <option value="nemo-256">Nemo</option>
+                    <option value="taichi-256">Taichi</option>
+                </select>
+            </div>
             <div class="form-group">
                 <label for="source_image">Source Image</label>
                 <input type="file" name="source_image" id="source_image" accept="image/*" required>
@@ -77,15 +30,21 @@
                 <label for="driving_video">Driving Video (Optional)</label>
                 <input type="file" name="driving_video" id="driving_video" accept="video/*">
             </div>
-            <input type="submit" value="Animate from Video">
-        </form>
+            <input type="submit" value="Animate from Video" id="animate-button">
 
-        <div class="webcam">
-            <h2>Animate from Webcam</h2>
-            <button id="webcam-button">Use Webcam</button>
-            <video id="webcam-feed" autoplay playsinline style="display:none;"></video>
-            <button id="start-button" style="display:none;">Start</button>
-            <button id="stop-button" style="display:none;">Stop</button>
+            <div class="webcam">
+                <h2>Animate from Webcam</h2>
+                <button id="webcam-button">Use Webcam</button>
+                <video id="webcam-feed" autoplay playsinline style="display:none;"></video>
+                <button id="start-button" style="display:none;">Start</button>
+                <button id="stop-button" style="display:none;">Stop</button>
+            </div>
+
+            <div class="animation-controls">
+                <h2>Animation Controls</h2>
+                <label for="speed-slider">Animation Speed</label>
+                <input type="range" id="speed-slider" min="0.1" max="2.0" value="1.0" step="0.1">
+            </div>
 
             <div class="background-options">
                 <h3>Background Replacement</h3>
@@ -109,176 +68,22 @@
             </div>
         </div>
 
-        <div class="result">
-            {% if result_video %}
-                <h2>Animated Result</h2>
-                <video controls>
-                    <source src="{{ url_for('output', filename=result_video) }}" type="video/mp4">
-                    Your browser does not support the video tag.
-                </video>
-            {% endif %}
-            <img id="animated-frame" style="max-width: 100%; border-radius: 8px;">
+        <div class="right-column">
+            <h1>Animation Output</h1>
+            <div class="result">
+                {% if result_video %}
+                    <h2>Animated Result</h2>
+                    <video controls>
+                        <source src="{{ url_for('output', filename=result_video) }}" type="video/mp4">
+                        Your browser does not support the video tag.
+                    </video>
+                {% endif %}
+                <img id="animated-frame" style="max-width: 100%; border-radius: 8px;">
+                <canvas id="keypoints-canvas" width="256" height="256" style="display:none;"></canvas>
+            </div>
         </div>
     </div>
 
-    <script>
-        const webcamButton = document.getElementById('webcam-button');
-        const webcamFeed = document.getElementById('webcam-feed');
-        const startButton = document.getElementById('start-button');
-        const stopButton = document.getElementById('stop-button');
-        const animatedFrame = document.getElementById('animated-frame');
-        const backgroundModeRadios = document.querySelectorAll('input[name="background_mode"]');
-        const backgroundImageInput = document.getElementById('background_image_input');
-        const backgroundColorInput = document.getElementById('background_color_input');
-        const audioFileInput = document.getElementById('audio_file_input');
-        const startDubbingButton = document.getElementById('start-dubbing-button');
-
-        let stream;
-        let socket;
-        let intervalId;
-        let selectedBackgroundMode = 'none';
-        let customBackgroundImage = null;
-        let solidBackgroundColor = '#000000';
-        let audioFile = null;
-
-        // Event listeners for background options
-        backgroundModeRadios.forEach(radio => {
-            radio.addEventListener('change', (event) => {
-                selectedBackgroundMode = event.target.value;
-                backgroundImageInput.style.display = (selectedBackgroundMode === 'image') ? 'block' : 'none';
-                backgroundColorInput.style.display = (selectedBackgroundMode === 'color') ? 'block' : 'none';
-            });
-        });
-
-        backgroundImageInput.addEventListener('change', (event) => {
-            const file = event.target.files[0];
-            if (file) {
-                const reader = new FileReader();
-                reader.onload = (e) => {
-                    customBackgroundImage = e.target.result; // Base64 encoded image
-                };
-                reader.readAsDataURL(file);
-            }
-        });
-
-        backgroundColorInput.addEventListener('input', (event) => {
-            solidBackgroundColor = event.target.value;
-        });
-
-        audioFileInput.addEventListener('change', (event) => {
-            audioFile = event.target.files[0];
-            if (audioFile) {
-                startDubbingButton.style.display = 'inline-block';
-            } else {
-                startDubbingButton.style.display = 'none';
-            }
-        });
-
-        webcamButton.addEventListener('click', async () => {
-            if (stream) {
-                stream.getTracks().forEach(track => track.stop());
-                webcamFeed.style.display = 'none';
-                startButton.style.display = 'none';
-                stopButton.style.display = 'none';
-                stream = null;
-                webcamButton.textContent = 'Use Webcam';
-            } else {
-                try {
-                    stream = await navigator.mediaDevices.getUserMedia({ video: true });
-                    webcamFeed.srcObject = stream;
-                    webcamFeed.style.display = 'block';
-                    startButton.style.display = 'inline-block';
-                    stopButton.style.display = 'inline-block';
-                    webcamButton.textContent = 'Stop Webcam';
-                } catch (err) {
-                    console.error('Error accessing webcam:', err);
-                    alert('Error accessing webcam: ' + err);
-                }
-            }
-        });
-
-        startButton.addEventListener('click', () => {
-            socket = io();
-            socket.on('connect', () => {
-                console.log('Connected to server');
-            });
-
-            const sourceImageInput = document.getElementById('source_image');
-            if (sourceImageInput.files.length === 0) {
-                alert('Please select a source image first.');
-                return;
-            }
-
-            const reader = new FileReader();
-            reader.onload = function(event) {
-                const sourceImage = event.target.result;
-                socket.emit('start_animation', { 
-                    source_image: sourceImage,
-                });
-
-                intervalId = setInterval(() => {
-                    const canvas = document.createElement('canvas');
-                    canvas.width = webcamFeed.videoWidth;
-                    canvas.height = webcamFeed.videoHeight;
-                    const context = canvas.getContext('2d');
-                    context.drawImage(webcamFeed, 0, 0, canvas.width, canvas.height);
-                    const data = canvas.toDataURL('image/jpeg');
-                    socket.emit('video_frame', { 
-                        frame: data,
-                        background_mode: selectedBackgroundMode,
-                        custom_background_image: customBackgroundImage,
-                        solid_background_color: solidBackgroundColor
-                    });
-                }, 100);
-            };
-            reader.readAsDataURL(sourceImageInput.files[0]);
-
-            socket.on('animated_frame', (data) => {
-                animatedFrame.src = data.frame;
-            });
-        });
-
-        stopButton.addEventListener('click', () => {
-            clearInterval(intervalId);
-            if (socket) {
-                socket.disconnect();
-            }
-        });
-
-        startDubbingButton.addEventListener('click', () => {
-            if (!audioFile) {
-                alert('Please upload an audio file first.');
-                return;
-            }
-
-            const sourceImageInput = document.getElementById('source_image');
-            if (sourceImageInput.files.length === 0) {
-                alert('Please select a source image first.');
-                return;
-            }
-
-            const audioReader = new FileReader();
-            audioReader.onload = function(audioEvent) {
-                const audioData = audioEvent.target.result;
-                const imageReader = new FileReader();
-                imageReader.onload = function(imageEvent) {
-                    const sourceImage = imageEvent.target.result;
-                    socket = io();
-                    socket.on('connect', () => {
-                        console.log('Connected to server for dubbing');
-                        socket.emit('start_dubbing', {
-                            source_image: sourceImage,
-                            audio_data: audioData,
-                        });
-                    });
-                    socket.on('dubbed_frame', (data) => {
-                        animatedFrame.src = data.frame;
-                    });
-                };
-                imageReader.readAsDataURL(sourceImageInput.files[0]);
-            };
-            audioReader.readAsDataURL(audioFile);
-        });
-    </script>
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
 </html>

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real-Time Image Animation</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+</head>
+<body>
+    <div class="container">
+        <div class="left-column">
+            <h1>Controls</h1>
+            <div class="form-group">
+                <label for="model-select">Animation Model</label>
+                <select id="model-select">
+                    <option value="vox-256">VoxCeleb</option>
+                    <option value="fashion-256">Fashion</option>
+                    <option value="bair-256">Bair</option>
+                    <option value="mgif-256">MGif</option>
+                    <option value="nemo-256">Nemo</option>
+                    <option value="taichi-256">Taichi</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="source_image">Source Image</label>
+                <input type="file" name="source_image" id="source_image" accept="image/*" required>
+            </div>
+            <div class="form-group">
+                <label for="driving_video">Driving Video (Optional)</label>
+                <input type="file" name="driving_video" id="driving_video" accept="video/*">
+            </div>
+            <input type="submit" value="Animate from Video" id="animate-button">
+
+            <div class="webcam">
+                <h2>Animate from Webcam</h2>
+                <button id="webcam-button">Use Webcam</button>
+                <video id="webcam-feed" autoplay playsinline style="display:none;"></video>
+                <button id="start-button" style="display:none;">Start</button>
+                <button id="stop-button" style="display:none;">Stop</button>
+            </div>
+
+            <div class="animation-controls">
+                <h2>Animation Controls</h2>
+                <label for="speed-slider">Animation Speed</label>
+                <input type="range" id="speed-slider" min="0.1" max="2.0" value="1.0" step="0.1">
+            </div>
+
+            <div class="background-options">
+                <h3>Background Replacement</h3>
+                <label>
+                    <input type="radio" name="background_mode" value="none" checked> No Replacement
+                </label>
+                <label>
+                    <input type="radio" name="background_mode" value="image"> Custom Image
+                    <input type="file" id="background_image_input" accept="image/*" style="display:none;">
+                </label>
+                <label>
+                    <input type="radio" name="background_mode" value="color"> Solid Color
+                    <input type="color" id="background_color_input" value="#000000" style="display:none;">
+                </label>
+            </div>
+            <div class="voice-dubbing-options">
+                <h3>Voice Dubbing</h3>
+                <label for="audio_file_input">Upload Audio File</label>
+                <input type="file" id="audio_file_input" accept="audio/*">
+                <button id="start-dubbing-button" style="display:none;">Start Dubbing</button>
+            </div>
+        </div>
+
+        <div class="right-column">
+            <h1>Animation Output</h1>
+            <div class="result">
+                {% if result_video %}
+                    <h2>Animated Result</h2>
+                    <video controls>
+                        <source src="{{ url_for('output', filename=result_video) }}" type="video/mp4">
+                        Your browser does not support the video tag.
+                    </video>
+                {% endif %}
+                <img id="animated-frame" style="max-width: 100%; border-radius: 8px;">
+                <canvas id="keypoints-canvas" width="256" height="256" style="display:none;"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+env
+.vscode
+.ipynb_checkpoints
+checkpoints/vox-cpk.pth.tar
+*.pyc
+*~
+__pycache__
+.DS_Store
+checkpoints
+output
